@@ -1,0 +1,64 @@
+name: Build SolarDash Raspberry Pi Image
+
+on:
+  workflow_dispatch: {}
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo (fișierele SolarDash)
+        uses: actions/checkout@v4
+        with:
+          path: solardash-repo
+
+      - name: Checkout pi-gen
+        uses: actions/checkout@v4
+        with:
+          repository: RPi-Distro/pi-gen
+          ref: bookworm
+          path: pi-gen
+
+      - name: Instalare dependențe build (qemu/binfmt/docker)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-user-static binfmt-support
+
+      - name: Copiere stage-ul custom SolarDash în pi-gen
+        run: |
+          cp -r solardash-repo/pi-gen-stage pi-gen/stage-solardash
+          # Construim doar până la stage2 (Lite) + stage-ul nostru — fără desktop
+          touch pi-gen/stage3/SKIP pi-gen/stage4/SKIP pi-gen/stage5/SKIP
+          touch pi-gen/stage4/SKIP_IMAGES pi-gen/stage5/SKIP_IMAGES
+          touch pi-gen/stage-solardash/SKIP_IMAGES
+          rm -f pi-gen/stage-solardash/SKIP_IMAGES
+
+      - name: Configurare build
+        run: |
+          cat > pi-gen/config << 'EOF'
+          IMG_NAME=solardash
+          RELEASE=bookworm
+          DEPLOY_COMPRESSION=xz
+          ENABLE_SSH=1
+          LOCALE_DEFAULT=en_US.UTF-8
+          TIMEZONE_DEFAULT=Europe/Bucharest
+          FIRST_USER_NAME=pi
+          FIRST_USER_PASS=solardash
+          WPA_COUNTRY=RO
+          TARGET_HOSTNAME=solardash
+          STAGE_LIST="stage0 stage1 stage2 stage-solardash"
+          EOF
+
+      - name: Build imagine (pi-gen, Docker privilegiat)
+        working-directory: pi-gen
+        run: |
+          sudo ./build-docker.sh
+
+      - name: Upload imagine ca artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: solardash-raspios-image
+          path: pi-gen/deploy/*.img.xz
+          retention-days: 30
