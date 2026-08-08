@@ -26,14 +26,66 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y qemu-user-static binfmt-support
 
-      - name: Copiere stage-ul custom SolarDash în pi-gen
+      - name: Creare stage custom SolarDash (generat direct aici, nu depinde de upload)
         run: |
-          cp -r solardash-repo/pi-gen-stage pi-gen/stage-solardash
-          # Construim doar până la stage2 (Lite) + stage-ul nostru — fără desktop
+          STAGE=pi-gen/stage-solardash
+          mkdir -p "$STAGE/00-install-solardash/files"
+
+          cat > "$STAGE/prerun.sh" << 'EOF'
+          #!/bin/bash -e
+          if [ ! -d "${ROOTFS_DIR}" ]; then
+              copy_previous
+          fi
+          EOF
+          chmod +x "$STAGE/prerun.sh"
+
+          cat > "$STAGE/00-install-solardash/00-packages" << 'EOF'
+          python3
+          python3-venv
+          python3-pip
+          network-manager
+          bluetooth
+          bluez
+          sqlite3
+          git
+          EOF
+
+          cp solardash-repo/files/solardash_app.py "$STAGE/00-install-solardash/files/solardash_app.py"
+          cp solardash-repo/files/solardash.service "$STAGE/00-install-solardash/files/solardash.service"
+
+          cat > "$STAGE/00-install-solardash/01-run-chroot.sh" << 'EOF'
+          #!/bin/bash -e
+          install -d "${ROOTFS_DIR}/opt/solardash"
+          install -d "${ROOTFS_DIR}/opt/solardash/data"
+
+          install -m 644 files/solardash_app.py "${ROOTFS_DIR}/opt/solardash/solardash_app.py"
+          install -m 644 files/solardash.service "${ROOTFS_DIR}/etc/systemd/system/solardash.service"
+
+          on_chroot << CHROOTEOF
+          python3 -m venv /opt/solardash/venv
+          /opt/solardash/venv/bin/pip install --upgrade pip wheel
+          /opt/solardash/venv/bin/pip install flask pyserial bleak paho-mqtt
+
+          systemctl enable NetworkManager
+          systemctl disable dhcpcd || true
+
+          usermod -aG dialout,bluetooth root || true
+
+          systemctl enable solardash.service
+
+          echo "solardash" > /etc/hostname
+          sed -i "s/127.0.1.1.*/127.0.1.1\tsolardash/" /etc/hosts || true
+          CHROOTEOF
+          EOF
+          chmod +x "$STAGE/00-install-solardash/01-run-chroot.sh"
+
+          touch "$STAGE/SKIP_IMAGES"
+
           touch pi-gen/stage3/SKIP pi-gen/stage4/SKIP pi-gen/stage5/SKIP
           touch pi-gen/stage4/SKIP_IMAGES pi-gen/stage5/SKIP_IMAGES
-          touch pi-gen/stage-solardash/SKIP_IMAGES
-          rm -f pi-gen/stage-solardash/SKIP_IMAGES
+
+          echo "── Structură stage generată ──"
+          find "$STAGE" -type f | sort
 
       - name: Configurare build
         run: |
