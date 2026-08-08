@@ -29,8 +29,10 @@ jobs:
       - name: Creare stage custom SolarDash (generat direct aici, nu depinde de upload)
         run: |
           STAGE=pi-gen/stage-solardash
-          mkdir -p "$STAGE/00-install-solardash/files"
+          SUB=$STAGE/00-install-solardash
+          mkdir -p "$SUB/files"
 
+          # prerun.sh — copiază rootfs-ul din stage-ul anterior (stage2)
           cat > "$STAGE/prerun.sh" << 'EOF'
           #!/bin/bash -e
           if [ ! -d "${ROOTFS_DIR}" ]; then
@@ -39,7 +41,8 @@ jobs:
           EOF
           chmod +x "$STAGE/prerun.sh"
 
-          cat > "$STAGE/00-install-solardash/00-packages" << 'EOF'
+          # lista de pachete apt necesare (instalate automat în chroot de pi-gen)
+          cat > "$SUB/00-packages" << 'EOF'
           python3
           python3-venv
           python3-pip
@@ -50,18 +53,24 @@ jobs:
           git
           EOF
 
-          cp solardash-repo/files/solardash_app.py "$STAGE/00-install-solardash/files/solardash_app.py"
-          cp solardash-repo/files/solardash.service "$STAGE/00-install-solardash/files/solardash.service"
+          cp solardash-repo/files/solardash_app.py "$SUB/files/solardash_app.py"
+          cp solardash-repo/files/solardash.service "$SUB/files/solardash.service"
 
-          cat > "$STAGE/00-install-solardash/01-run-chroot.sh" << 'EOF'
+          # 01-run.sh — rulează pe HOST (nu în chroot). Aici avem acces la
+          # folderul "files/" și la ${ROOTFS_DIR} ca folder normal.
+          cat > "$SUB/01-run.sh" << 'EOF'
           #!/bin/bash -e
           install -d "${ROOTFS_DIR}/opt/solardash"
           install -d "${ROOTFS_DIR}/opt/solardash/data"
-
           install -m 644 files/solardash_app.py "${ROOTFS_DIR}/opt/solardash/solardash_app.py"
           install -m 644 files/solardash.service "${ROOTFS_DIR}/etc/systemd/system/solardash.service"
+          EOF
+          chmod +x "$SUB/01-run.sh"
 
-          on_chroot << CHROOTEOF
+          # 02-run-chroot.sh — conținutul e trimis AUTOMAT de pi-gen ca stdin
+          # către "chroot + bash", deci NU se mai împachetează manual cu on_chroot.
+          # Scriem direct comenzile care trebuie să ruleze "înăuntrul" imaginii.
+          cat > "$SUB/02-run-chroot.sh" << 'EOF'
           python3 -m venv /opt/solardash/venv
           /opt/solardash/venv/bin/pip install --upgrade pip wheel
           /opt/solardash/venv/bin/pip install flask pyserial bleak paho-mqtt
@@ -75,9 +84,7 @@ jobs:
 
           echo "solardash" > /etc/hostname
           sed -i "s/127.0.1.1.*/127.0.1.1\tsolardash/" /etc/hosts || true
-          CHROOTEOF
           EOF
-          chmod +x "$STAGE/00-install-solardash/01-run-chroot.sh"
 
           touch "$STAGE/SKIP_IMAGES"
 
