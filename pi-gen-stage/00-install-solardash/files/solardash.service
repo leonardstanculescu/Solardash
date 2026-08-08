@@ -1,0 +1,18 @@
+[Unit]
+Description=SolarDash - BMS JK + Invertor SUMRY Dashboard
+After=network-online.target bluetooth.service NetworkManager.service
+Wants=network-online.target bluetooth.service
+
+[Service]
+Type=simple
+# Rulează ca root: are nevoie de acces la /dev/ttyUSB*, nmcli, timedatectl, bluetooth
+User=root
+WorkingDirectory=/opt/solardash
+ExecStart=/opt/solardash/venv/bin/python3 /opt/solardash/solardash_app.py
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
