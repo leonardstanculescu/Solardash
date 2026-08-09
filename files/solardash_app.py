@@ -50,8 +50,8 @@ os.makedirs(os.path.join(BASE_DIR, "data"), exist_ok=True)
 # Configurare porturi seriale
 # IMPORTANT: USB0 = JK BMS, USB1 = SUMRY Invertor
 # ─────────────────────────────────────────────────────────────
-BMS_PORT      = "/dev/ttyUSB1"   # RS485 → JK BMS
-INVERTER_PORT = "/dev/ttyUSB0"   # RS232 → SUMRY Invertor
+BMS_PORT      = "/dev/ttyUSB0"   # RS485 → JK BMS (confirmat prin test fizic)
+INVERTER_PORT = "/dev/ttyUSB1"   # RS232 → SUMRY Invertor (confirmat prin test fizic)
 
 BMS_BAUDRATE      = 115200
 INVERTER_BAUDRATE = 2400
@@ -8775,23 +8775,50 @@ def wifi_startup_init():
     La pornirea serviciului: creează profilul AP dacă lipsește și, dacă
     interfața WiFi nu e deja conectată la o rețea reală, pornește hotspot-ul
     'solardash' pentru provisioning.
+
+    Reîncearcă mai multe ori la boot, pentru că NetworkManager poate avea
+    nevoie de câteva secunde ca să fie complet pregătit după ce systemd
+    raportează serviciul ca "started" — altfel primul (și singurul) apel
+    nmcli putea eșua la primul boot, lăsând hotspot-ul nepornit definitiv.
     """
-    try:
-        ok, err = wifi_ensure_ap_profile()
-        if not ok:
-            logger.warning("WiFi: nu s-a putut crea profilul AP: %s", err)
-            return
-        active = wifi_active_connection_name()
-        if active is None:
-            r = _nmcli(["connection", "up", WIFI_AP_CON_NAME], timeout=15)
-            if r.returncode == 0:
-                logger.info("WiFi: hotspot 'solardash' pornit (fără parolă) pe %s", WIFI_AP_IP)
+    max_attempts = 10
+    delay_seconds = 3
+
+    for attempt in range(1, max_attempts + 1):
+        try:
+            ok, err = wifi_ensure_ap_profile()
+            if not ok:
+                logger.warning(
+                    "WiFi: nu s-a putut crea profilul AP (încercarea %d/%d): %s",
+                    attempt, max_attempts, err
+                )
+                time.sleep(delay_seconds)
+                continue
+
+            active = wifi_active_connection_name()
+            if active is None:
+                r = _nmcli(["connection", "up", WIFI_AP_CON_NAME], timeout=15)
+                if r.returncode == 0:
+                    logger.info("WiFi: hotspot 'solardash' pornit (fără parolă) pe %s", WIFI_AP_IP)
+                    return
+                else:
+                    logger.warning(
+                        "WiFi: nu s-a putut porni hotspot-ul (încercarea %d/%d): %s",
+                        attempt, max_attempts, r.stderr.strip()
+                    )
+                    time.sleep(delay_seconds)
+                    continue
             else:
-                logger.warning("WiFi: nu s-a putut porni hotspot-ul: %s", r.stderr.strip())
-        else:
-            logger.info("WiFi: interfață deja conectată la '%s'", active)
-    except Exception as e:
-        logger.warning("WiFi: eroare la inițializare: %s", e)
+                logger.info("WiFi: interfață deja conectată la '%s'", active)
+                return
+        except Exception as e:
+            logger.warning(
+                "WiFi: eroare la inițializare (încercarea %d/%d): %s",
+                attempt, max_attempts, e
+            )
+            time.sleep(delay_seconds)
+
+    logger.error("WiFi: nu s-a reușit pornirea hotspot-ului după %d încercări.", max_attempts)
 
 
 @app.route("/api/config")
