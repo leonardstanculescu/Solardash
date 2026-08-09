@@ -1,6 +1,7 @@
 [Unit]
 Description=SolarDash - BMS JK + Invertor SUMRY Dashboard
 After=network-online.target bluetooth.service NetworkManager.service
+Requires=NetworkManager.service
 Wants=network-online.target bluetooth.service
 
 [Service]
