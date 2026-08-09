@@ -32,7 +32,6 @@ jobs:
           SUB=$STAGE/00-install-solardash
           mkdir -p "$SUB/files"
 
-          # prerun.sh — copiază rootfs-ul din stage-ul anterior (stage2)
           cat > "$STAGE/prerun.sh" << 'EOF'
           #!/bin/bash -e
           if [ ! -d "${ROOTFS_DIR}" ]; then
@@ -41,7 +40,6 @@ jobs:
           EOF
           chmod +x "$STAGE/prerun.sh"
 
-          # lista de pachete apt necesare (instalate automat în chroot de pi-gen)
           cat > "$SUB/00-packages" << 'EOF'
           python3
           python3-venv
@@ -56,8 +54,6 @@ jobs:
           cp solardash-repo/files/solardash_app.py "$SUB/files/solardash_app.py"
           cp solardash-repo/files/solardash.service "$SUB/files/solardash.service"
 
-          # 01-run.sh — rulează pe HOST (nu în chroot). Aici avem acces la
-          # folderul "files/" și la ${ROOTFS_DIR} ca folder normal.
           cat > "$SUB/01-run.sh" << 'EOF'
           #!/bin/bash -e
           install -d "${ROOTFS_DIR}/opt/solardash"
@@ -67,9 +63,6 @@ jobs:
           EOF
           chmod +x "$SUB/01-run.sh"
 
-          # 02-run-chroot.sh — conținutul e trimis AUTOMAT de pi-gen ca stdin
-          # către "chroot + bash", deci NU se mai împachetează manual cu on_chroot.
-          # Scriem direct comenzile care trebuie să ruleze "înăuntrul" imaginii.
           cat > "$SUB/02-run-chroot.sh" << 'EOF'
           python3 -m venv /opt/solardash/venv
           /opt/solardash/venv/bin/pip install --upgrade pip wheel
@@ -86,7 +79,13 @@ jobs:
           sed -i "s/127.0.1.1.*/127.0.1.1\tsolardash/" /etc/hosts || true
           EOF
 
-          touch "$STAGE/SKIP_IMAGES"
+          # IMPORTANT: exportăm imaginea finală din stage-ul NOSTRU (care are
+          # deja SolarDash instalat), nu din stage2 gol. stage2 are deja
+          # marcaje EXPORT_IMAGE/EXPORT_NOOBS din oficiu — le eliminăm, ca să
+          # nu se genereze o imagine "curată" în paralel cu a noastră.
+          rm -f pi-gen/stage2/EXPORT_IMAGE pi-gen/stage2/EXPORT_NOOBS
+          touch "$STAGE/EXPORT_IMAGE"
+          touch "$STAGE/EXPORT_NOOBS"
 
           touch pi-gen/stage3/SKIP pi-gen/stage4/SKIP pi-gen/stage5/SKIP
           touch pi-gen/stage4/SKIP_IMAGES pi-gen/stage5/SKIP_IMAGES
@@ -114,6 +113,9 @@ jobs:
         working-directory: pi-gen
         run: |
           sudo ./build-docker.sh
+
+      - name: Listare deploy/ (verificare ce s-a exportat)
+        run: ls -la pi-gen/deploy/
 
       - name: Upload imagine ca artifact
         uses: actions/upload-artifact@v4
